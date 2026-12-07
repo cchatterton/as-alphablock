@@ -153,10 +153,10 @@ $cases['include after quota'] = [array_replace($base, ['total_posts' => 1, 'incl
 $cases['include beats exclusion legacy'] = [array_replace($base, ['total_posts' => 1, 'include_posts' => [$b], 'exclude_posts' => [$b]]), []];
 $cases['zero legacy'] = [array_replace($base, ['total_posts' => 0]), []];
 $cases['header nested tokens'] = [array_replace($base, ['header' => 'Owner %me% at %me->slug%']), []];
-$cases['editor preview'] = [$base, ['preview' => true]];
+
 $cases['runtime override'] = [$base, ['runtime' => ['total_posts' => 1, 'header' => 'Override %me%']]];
 $cases['runtime entire JSON'] = [$base, ['runtime' => ['json' => ['post_type' => 'stories', 'card' => $card, 'total_posts' => 2]]]];
-$cases['invalid JSON'] = [$base, ['raw_json' => '{broken', 'preview' => true]];
+
 $cases['malformed filters'] = [array_replace($base, ['query_logic' => 'All', 'filters' => [false, [], ['key' => []]]]), []];
 $cases['context over global'] = [array_replace($base, ['header' => '%me%']), ['owner' => 0, 'context' => ['postId' => $owner]]];
 $cases['WP block context'] = [array_replace($base, ['header' => '%me%']), ['owner' => 0, 'wp_context' => ['postId' => $owner]]];
@@ -174,7 +174,7 @@ foreach (['span', 'p'] as $tag) {
 	ab_same(true, str_contains($rendered['html'], '<' . $tag . ' class="feature-heading large">Existing heading</' . $tag . '>'), 'header tag and classes ' . $tag);
 }
 $safe_header = ab_render($new, array_replace($base, ['header_level' => 'script', 'header_class' => 'feature" onclick="alert(1)']));
-ab_same(true, str_contains($safe_header['html'], '<h1 class="feature onclickalert1">Existing heading</h1>'), 'invalid tag and classes are safe');
+ab_same(true, str_contains($safe_header['html'], '<h2 class="feature onclickalert1">Existing heading</h2>'), 'invalid tag and classes are safe');
 // Make the database random candidate order stable, then verify the PHP shuffle.
 $stable_rand = static function ($order) { return str_replace('RAND()', 'ID ASC', $order); };
 add_filter('posts_orderby', $stable_rand);
@@ -286,7 +286,7 @@ ab_same('stories', $debug_render['dumps'][0]['post_type'], 'debug shows final po
 ab_same(3, $debug_render['dumps'][0]['posts_per_page'], 'debug shows final limit');
 ab_same(1, count(ab_render($new, array_replace($base, ['debug' => '1']))['dumps']), 'string one enables debug');
 ab_same(1, count(ab_render($new, $base, ['runtime' => ['debug' => 1]])['dumps']), 'runtime debug override');
-ab_same([], ab_render($new, array_replace($base, ['debug' => 1]), ['preview' => true])['dumps'], 'editor preview runs no final query or dump');
+ab_same(1, count(ab_render($new, array_replace($base, ['debug' => 1]), ['preview' => true])['dumps']), 'editor debug shows the executed query');
 $debug_build = ab_render($new, array_replace($build, ['debug' => 1]));
 ab_same(2, count($debug_build['dumps']), 'Build dumps each executed step, not unused CPT lookups');
 ab_same(4, $debug_build['dumps'][0]['posts_per_page'], 'first Build dump shows quota');
@@ -381,10 +381,27 @@ ab_same([], ab_list_urls(ab_render($new, array_replace($list_config, ['total_pos
 ab_same([], ab_list_urls(ab_render($new, array_replace($list_config, ['query_logic' => 'All', 'filters' => [ab_filter('tier', 'missing')]]))['html']), 'List handles empty results');
 ab_same(1, count(ab_render($new, array_replace($list_config, ['debug' => 1]))['dumps']), 'List retains debug query output');
 $preview_list = ab_render($new, $list_config, ['preview' => true]);
-ab_same([], $preview_list['ids'], 'List preview does not render cards');
-ab_same(true, str_contains($preview_list['html'], 'Show as:'), 'List preview identifies its renderer');
-ab_same(true, str_contains($preview_list['html'], 'List'), 'List preview label');
-ab_same(false, str_contains($preview_list['html'], '<ul'), 'List preview does not query/render the list');
+ab_same([], $preview_list['ids'], 'List preview does not call Magic Card');
+ab_same(ab_list_urls(ab_render($new, $list_config)['html']), ab_list_urls($preview_list['html']), 'List preview renders the same links');
+ab_same(true, str_contains($preview_list['html'], ' inert'), 'Preview content is noninteractive');
+$preview_doc = new DOMDocument();
+@$preview_doc->loadHTML($preview_list['html']);
+$preview_xpath = new DOMXPath($preview_doc);
+ab_same(1, $preview_xpath->query('//div[@class="alphablock-editor-preview"]/div[@class="alphablock-editor-preview-overlay"]')->length, 'Overlay is a sibling outside inert content');
+ab_same(0, $preview_xpath->query('//*[@inert]//div[@class="alphablock-editor-preview-overlay"]')->length, 'Overlay can receive pointer events');
+ab_same(false, str_contains(ab_render($new, $list_config)['html'], 'alphablock-editor-preview'), 'Overlay never appears on frontend');
+foreach ($cases as $name => [$values, $options]) {
+	$live = ab_render($new, $values, $options);
+	$preview = ab_render($new, $values, array_replace($options, ['preview' => true]));
+	ab_same($live['ids'], $preview['ids'], 'Preview card selection: ' . $name);
+	if ($live['ids']) {
+		ab_same($live['html'], str_replace([' data-alphablock-preview="true" inert', '<div class="alphablock-editor-preview" style="position:relative;isolation:isolate;">', '<div class="alphablock-editor-preview-overlay" aria-hidden="true" style="position:absolute;inset:0;z-index:2147483647;background:repeating-linear-gradient(135deg,rgba(210,210,210,0.25) 0,rgba(210,210,210,0.25) 10px,rgba(245,245,245,0.15) 10px,rgba(245,245,245,0.15) 20px);pointer-events:auto;cursor:default;"></div></div>'], '', $preview['html']), 'Preview markup: ' . $name);
+	}
+}
+ab_same(true, str_contains(ab_render($new, $base, ['raw_json' => '{broken', 'preview' => true])['html'], 'JSON error:'), 'Invalid JSON editor guidance');
+ab_same(true, str_contains(ab_render($new, array_replace($base, ['card' => null]), ['preview' => true])['html'], 'choose a Card'), 'Missing card editor guidance');
+ab_same(true, str_contains(ab_render($new, array_replace($list_config, ['total_posts' => 0]), ['preview' => true])['html'], 'no published posts'), 'Empty List editor guidance');
+ab_same(true, str_contains(ab_render($new, array_replace($base, ['total_posts' => 0]), ['preview' => true])['html'], 'no published posts'), 'Empty Card editor guidance');
 $token_classes = ab_render($new, array_replace($list_config, ['list_ul_class' => 'owner-%me%', 'list_icon' => '%unknown%']));
 [$list] = ab_list_nodes($token_classes['html']);
 ab_same('owner-' . $owner, $list->getAttribute('class'), 'List classes receive token replacement');
@@ -400,8 +417,26 @@ ab_same(html_entity_decode(get_the_title($special), ENT_QUOTES | ENT_HTML5, 'UTF
 ab_same(0, $list->getElementsByTagName('b')->length, 'title markup is rendered as text');
 ab_same(get_permalink($special), $list->getElementsByTagName('a')->item(0)->getAttribute('href'), 'special title still uses its real permalink');
 ab_same('', apply_filters('acf/load_value/key=field_prompt', alphablock_get_legacy_prompt()), 'old generated prompt is still cleared after system instructions evolve');
-ab_same('', apply_filters('acf/load_value/key=field_prompt', alphablock_get_previous_prompt()), '3.4.0 generated prompt is still cleared');
 ab_same(true, str_contains(alphablock_get_prompt(), '"show_as": "card"'), 'system prompt documents Card default');
 ab_same(true, str_contains(alphablock_get_prompt(), '"list_icon": ""'), 'system prompt documents optional list icon');
-ab_same(true, str_contains(alphablock_get_prompt(), '"header_class": ""'), 'system prompt documents optional header classes');
-echo 'PASS: ' . $GLOBALS['ab_checks'] . " checks, including " . count($cases) . " complete 3.2.1 render comparisons.\n";
+
+
+// Header controls may use numeric levels or literal tags in existing JSON.
+foreach ([2 => 'h2', 6 => 'h6', 'span' => 'span', 'h3' => 'h3', 'p' => 'p', 'div' => 'div'] as $value => $tag) {
+	$config = array_replace($base, ['header' => 'Family Support', 'header_level' => $value, 'header_class' => 'bold']);
+	foreach ([false, true] as $preview) {
+		$html = ab_render($new, $config, ['preview' => $preview])['html'];
+		ab_same(true, str_contains($html, '<' . $tag . ' class="bold">Family Support</' . $tag . '>'), 'Header tag/class: ' . $value . ' preview=' . (int) $preview);
+	}
+}
+$html = ab_render($new, array_replace($base, ['header' => 'Title', 'header_level' => 2, 'header_tag' => 'span', 'header_class' => 'bold']))['html'];
+ab_same(true, str_contains($html, '<span class="bold">Title</span>'), 'Explicit header_tag takes precedence');
+$html = ab_render($new, array_replace($base, ['header' => '<Title>', 'header_tag' => 'script', 'header_class' => 'bold" onclick="alert(1)']))['html'];
+ab_same(true, str_contains($html, '<h2 class="bold onclickalert1">&lt;Title&gt;</h2>'), 'Header tag allowlist and class/title escaping');
+$html = ab_render($new, $base, ['runtime' => ['header' => 'Runtime', 'header_tag' => 'span', 'header_class' => 'bold']])['html'];
+ab_same(true, str_contains($html, '<span class="bold">Runtime</span>'), 'Runtime tag/class overrides');
+$html = ab_render($new, array_replace($base, ['header' => 'Tokens', 'header_tag' => '%mine->heading_tag%', 'header_class' => '%mine->heading_class%']))['html'];
+ab_same(true, str_contains($html, '<h2>Tokens</h2>'), 'Missing header tokens use safe defaults');
+ab_same('', apply_filters('acf/load_value/key=field_prompt', alphablock_get_previous_prompt()), '3.4.0 generated prompt cleared');
+ab_same(true, str_contains(alphablock_get_prompt(), '"header_class": ""'), 'Prompt documents header classes');
+echo "PASS: " . $GLOBALS['ab_checks'] . " total checks including header tags/classes.\n";

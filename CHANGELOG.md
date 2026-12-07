@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.4.3 — 2026-12-07
+
+- Combine the published Header Tag/Class controls with the rendered editor preview from the supplied live template.
+- Render Card/List query results in the editor with a translucent diagonal striped overlay and inert content.
+- Respect span/p header values, H1–H6, numeric legacy levels and optional sanitized header classes.
+- Accept explicit header_tag overrides, with an allowlist and h2 fallback for invalid tags.
+- Show editor-only guidance for missing cards, invalid JSON and empty results; run debug queries in preview when explicitly enabled.
+- Preserve frontend query/layout output, published field definitions and tab guidance.
+- Validate 371 WordPress assertions and 17 editor tests.
+
 ## 3.4.2 — 2026-11-12
 
 - Move Header Class guidance from the input instructions to a full-width Block Title message below the controls.

@@ -3,12 +3,14 @@
  * File: AlphaBlock
  *
  * @subpackage Blocks
- * @version    3.4.2
+ * @version    3.4.3
  * @author     Chris Chatterton
  *
  * Release Notes:
+ * 3.4.3 20261207: Combine header tag/class support with striped editor previews.
  * 3.4.2 20261112: Place Block Title guidance below the controls.
  * 3.4.1 20261112: Add selectable header tags and optional header classes.
+ * 3.4.1 20261201: Render styled Card/List results with a striped, noninteractive editor overlay.
  * 3.4.0 20261112: Add opt-in plain List output; default Card output is retained.
  * 3.3.4 20261105: Treat posts_per_row -1 as all selected posts in one row.
  * 3.3.3 20261030: Add opt-in JSON debug flag for final query arguments.
@@ -85,8 +87,9 @@ if (is_array($raw_json)) {
  */
 $block_defaults = [
 	'header_level'  => 2,
-	'header'        => '',
+	'header_tag'    => '',
 	'header_class'  => '',
+	'header'        => '',
 	'total_posts'   => 3,
 	'post_type'     => null,
 	'order_by'      => 'date',
@@ -409,16 +412,27 @@ $block_values = alphablock_replace_tokens($block_values, $alphablock_post_id);
  * Normalize configuration types and limits once. Later sections can then
  * use these values without checking every possible editor input shape.
  */
-$header_level = $block_values['header_level'];
-$block_values['header_tag'] = in_array($header_level, ['span', 'p'], true)
-	? $header_level
-	: 'h' . min(6, max(1, (int) $header_level));
+/* Older blocks store a numeric header_level; newer controls can store a tag
+ * in header_level or in an explicit header_tag. Never render arbitrary tags.
+ */
+$header_type = $block_values['header_tag'];
+if (!is_string($header_type) || trim($header_type) === '') {
+	$header_type = $block_values['header_level'];
+}
+if (is_scalar($header_type) && is_numeric($header_type)) {
+	$header_tag = 'h' . min(6, max(1, (int) $header_type));
+} else {
+	$header_tag = is_string($header_type) ? strtolower(trim($header_type)) : '';
+	if (!in_array($header_tag, ['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'span', 'p', 'div'], true)) {
+		$header_tag = 'h2';
+	}
+}
+$header_class = is_scalar($block_values['header_class'])
+	? trim((string) $block_values['header_class']) : '';
+$header_class = implode(' ', array_filter(array_map('sanitize_html_class', preg_split('/\s+/', $header_class))));
 
 $block_values['header'] =
 	(string) $block_values['header'];
-
-$header_classes = preg_split('/\s+/', trim((string) $block_values['header_class']));
-$block_values['header_class'] = implode(' ', array_filter(array_map('sanitize_html_class', $header_classes)));
 
 $block_values['total_posts'] =
 	(int) $block_values['total_posts'];
@@ -515,59 +529,15 @@ $card_slug =
 		? $card_post->post_name
 		: '';
 
-/* The editor preview shows a summary and stops before running the query. */
-if ($is_preview) {
-	$preview_card =
-		$card_post instanceof WP_Post
-			? get_the_title($card_post)
-			: '';
-	?>
-	<div class="block-meta">
-		<span>
-			<strong>
-				<span class="dashicons dashicons-block-default"></span>
-				AlphaBlock
-			</strong>
-		</span>
-
-		<span>
-			Header:
-			<?= esc_html(
-				ucfirst(
-					$block_values['header']
-						?: 'Not defined'
-				)
-			); ?>
-		</span>
-
-		<span>
-			Post type:
-			<?= esc_html(
-				ucfirst(
-					(string) (
-						$block_values['post_type']
-							?: 'Not selected'
-					)
-				)
-			); ?>
-		</span>
-
-		<span>
-			<?php echo ($is_list ? 'Show as:' : 'Card:') . "\n"; ?>
-			<?= esc_html(
-				$is_list ? 'List' : ($preview_card ?: 'Not selected')
-			); ?>
-		</span>
-
-		<?php if ($json_error !== '') : ?>
-			<span>
-				JSON error:
-				<?= esc_html($json_error); ?>
-			</span>
-		<?php endif; ?>
-	</div>
-	<?php
-
+/* Editor previews use the same query/render path as the front end.
+ * Invalid configuration gets a useful message instead of an unrelated query.
+ */
+$is_editor_preview = !empty($is_preview);
+if ($is_editor_preview && ($json_error !== '' || (!$is_list && $card_slug === ''))) {
+	$message = $json_error !== ''
+		? 'AlphaBlock JSON error: ' . $json_error
+		: 'AlphaBlock: choose a Card in Show Posts, or switch Show as to List.';
+	echo '<div class="block-meta" role="status">' . esc_html($message) . '</div>';
 	return;
 }
 
@@ -585,6 +555,10 @@ $block_classes = block_classes();
  */
 ob_start();
 
+if ($is_editor_preview) {
+	echo '<div class="alphablock-editor-preview" style="position:relative;isolation:isolate;">';
+}
+
 echo "\n"
 	. '<!-- alphablock: '
 	. esc_html($block_values['header'])
@@ -594,20 +568,22 @@ echo "\n"
 	. "\n";
 
 printf(
-	'<div id="alphablock-%1$s" class="section-wrapper %2$s">'
+	'<div id="alphablock-%1$s" class="section-wrapper %2$s"%3$s>'
 	. "\n"
 	. '  <div class="section-inner-wrapper">'
 	. "\n",
 	esc_attr($block_id),
-	esc_attr($block_classes)
+	esc_attr($block_classes),
+	// Inert prevents links, forms and other card controls from acting in the editor.
+	$is_editor_preview ? ' data-alphablock-preview="true" inert' : ''
 );
 
 if ($block_values['header'] !== '') {
 	printf(
-		'<%1$s%2$s>%3$s</%1$s>',
-		$block_values['header_tag'],
-		$block_values['header_class'] !== '' ? ' class="' . esc_attr($block_values['header_class']) . '"' : '',
-		esc_html($block_values['header'])
+		'<%1$s%3$s>%2$s</%1$s>',
+		$header_tag,
+		esc_html($block_values['header']),
+		$header_class !== '' ? ' class="' . esc_attr($header_class) . '"' : ''
 	);
 }
 
@@ -624,6 +600,12 @@ echo "\n"
 	. esc_html($block_id)
 	. ' -->'
 	. "\n";
+
+if ($is_editor_preview) {
+	// Keep the overlay outside the inert content so clicks can select the block.
+	// Translucent diagonal stripes mark the preview while keeping content visible.
+	echo '<div class="alphablock-editor-preview-overlay" aria-hidden="true" style="position:absolute;inset:0;z-index:2147483647;background:repeating-linear-gradient(135deg,rgba(210,210,210,0.25) 0,rgba(210,210,210,0.25) 10px,rgba(245,245,245,0.15) 10px,rgba(245,245,245,0.15) 20px);pointer-events:auto;cursor:default;"></div></div>';
+}
 
 $wrapper = ob_get_clean();
 
@@ -691,6 +673,14 @@ if ($query_plan['mode'] === 'build') {
 	if (!empty($block_values['include_posts'])) {
 		$pids = array_values(array_unique(array_merge($pids, $block_values['include_posts'])));
 	}
+}
+
+/* No-results guidance is editor-only; live empty output remains unchanged. */
+if ($is_editor_preview && !array_filter($pids, static function ($pid) {
+	return get_post_status($pid) === 'publish';
+})) {
+	echo str_replace('%%content%%', '<p class="block-meta" role="status">AlphaBlock: no published posts match these settings.</p>', $wrapper);
+	return;
 }
 
 /* List rendering shares post selection, but does not use card templates/layouts. */

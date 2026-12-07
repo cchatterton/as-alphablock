@@ -1,4 +1,4 @@
-# Validation for 3.4.2
+# Validation for 3.4.3
 
 ## WordPress database integration
 
@@ -10,12 +10,12 @@ wp eval-file /absolute/path/to/as-alphablock/tests/run-wordpress.php --use-inclu
 
 The suite uses real WordPress query code and a database. Only the external ACF getter, theme wrapper helper and card renderer are substituted. The supplied 3.2.1 template is preserved in `tests/fixtures/template-3.2.1.php` as the original compatibility reference. The released 3.3.5 template is also preserved, with only its two helper include paths adjusted. Its unchanged args.php/tokens.php helpers are hash-checked against the release snapshot.
 
-The release was checked using PHP 8.5.7, WordPress 7.1.4 and the official SQLite Database Integration drop-in. It passes **285 assertions**, including **40 complete 3.2.1 render comparisons**, **80 complete 3.3.5 comparisons** (missing/explicit Card), and a deterministic legacy random-order comparison. The added checks cover numeric H1–H6 headings, span/p tags, optional classes, safe fallback for invalid tag and class input, and previous prompt cleanup.
+The release was checked using PHP 8.5.7, WordPress 7.1.4 and the official SQLite Database Integration drop-in. It passes **371 assertions**, including **38 complete 3.2.1 frontend render comparisons**, **76 complete 3.3.5 frontend comparisons** (missing/explicit Card), and a deterministic legacy random-order comparison. Additional checks cover preview/frontend selection and markup parity, numeric H1–H6 headings, span/p tags, optional classes, safe fallback for invalid tags, explicit header_tag/runtime overrides, and previous prompt cleanup. Preview summaries are intentionally replaced by rendered results; explicit debug executes in preview too.
 
 Coverage includes:
 
 - None/All/Any/Family output, null post types, both singular/plural registered type keys, related FAQ string/integer/scalar IDs, unmatched CPT lookups and partial-ID rejection.
-- Owning-post context, runtime overrides, invalid JSON, malformed filter rows, preview summaries, wrapper/layout markup and carousel duplicates.
+- Owning-post context, runtime overrides, invalid JSON, malformed filter rows, rendered previews, overlay structure, editor-only configuration and empty-result messages, wrapper/layout markup and carousel duplicates.
 - Nested token substitution, legacy spellings/contextual metadata, extensibility, first-item array handling, missing/zero values and one-pass replacement.
 - Build quotas, deduplication, row ordering, remaining gaps, early stopping before unused CPT lookups, manual selections, exclusions, zero/unlimited/invalid quotas and malformed rows.
 - Attribute operators, safe values, unsupported keys/operators, mixed All/Any metadata/attributes, published-only visibility and unrelated query isolation.
